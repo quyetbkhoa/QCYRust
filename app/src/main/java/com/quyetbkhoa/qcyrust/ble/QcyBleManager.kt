@@ -900,9 +900,9 @@ class QcyBleManager(
     fun selectEqPreset(presetIndex: Int) {
         val def = EqParams.PRESET_CATALOG.getOrElse(presetIndex) { EqParams.PRESET_CATALOG.first() }
         val hwPacketEq = EqParams.forPreset(def)
-        // Show clean flat 10-band graphic EQ in UI; hide QCY's 6 internal acoustic filters
-        val uiFlat = EqParams.flat(def.id)
-        _session.update { it?.copy(eqParams = uiFlat, activeEqPresetName = def.name) }
+        // Show the preset's true relative 10-band acoustic curve in UI
+        val ui10 = EqParams.ui10ForPreset(def)
+        _session.update { it?.copy(eqParams = ui10, activeEqPresetName = def.name) }
         scope.launch {
             val pkt = QcyCoreBridge.buildEqV2Packet(hwPacketEq)
             val ok = sendCommandBytes(pkt)

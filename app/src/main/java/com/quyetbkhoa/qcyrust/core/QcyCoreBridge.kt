@@ -79,6 +79,7 @@ data class EqPresetDef(
     val id: Int,
     val name: String,
     val bands: List<EqBand>,
+    val relativeUi10Gains: List<Float>,
     val masterGainDb: Float = 0f,
 )
 
@@ -110,9 +111,14 @@ data class EqParams(
             listOf(4, 0, 0, 0, 0, 0),
         )
 
-        // Exact official QCY MeloBuds Pro (19786) sys_eq table from QCY server controlPanel JSON
+        // Exact official QCY MeloBuds Pro (19786) sys_eq table + true biquad relative 10-band UI curves (Preset - Default)
         val PRESET_CATALOG = listOf(
-            EqPresetDef(id = 1, name = "Default", bands = DEFAULT_BASELINE_BANDS),
+            EqPresetDef(
+                id = 1,
+                name = "Default",
+                bands = DEFAULT_BASELINE_BANDS,
+                relativeUi10Gains = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            ),
             EqPresetDef(
                 id = 2,
                 name = "Pop",
@@ -122,6 +128,7 @@ data class EqParams(
                     listOf(0.4f, 1f, 1f, 0.8f, 2f, 0.5f),
                     listOf(4, 0, 0, 0, 0, 0),
                 ),
+                relativeUi10Gains = listOf(-2f, -3f, -2f, -0.5f, 0.5f, 1.5f, 0f, -0.5f, 0f, 0f),
             ),
             EqPresetDef(
                 id = 3,
@@ -132,6 +139,7 @@ data class EqParams(
                     listOf(0.7f, 1f, 1f, 0.8f, 2f, 0.6f),
                     listOf(4, 0, 0, 0, 0, 0),
                 ),
+                relativeUi10Gains = listOf(3f, 5f, 2.5f, 1f, 0.5f, 1.5f, -1.5f, -2f, 2f, 2.5f),
             ),
             EqPresetDef(
                 id = 4,
@@ -142,6 +150,7 @@ data class EqParams(
                     listOf(0.7f, 1f, 1f, 0.8f, 2f, 0.6f),
                     listOf(4, 0, 0, 0, 0, 0),
                 ),
+                relativeUi10Gains = listOf(1.5f, 3f, 0.5f, -1.5f, 0f, 1.5f, -1f, -0.5f, 0f, 0f),
             ),
             EqPresetDef(
                 id = 5,
@@ -152,6 +161,7 @@ data class EqParams(
                     listOf(0.4f, 1f, 1f, 0.8f, 2f, 0.5f),
                     listOf(4, 0, 0, 0, 0, 0),
                 ),
+                relativeUi10Gains = listOf(-1.5f, -2f, -1f, -0.5f, 0f, 1.5f, -2f, -2f, -1.5f, -1f),
             ),
             EqPresetDef(
                 id = 6,
@@ -162,8 +172,22 @@ data class EqParams(
                     listOf(0.7f, 1f, 1f, 0.8f, 2f, 0.6f),
                     listOf(4, 0, 0, 0, 0, 0),
                 ),
+                relativeUi10Gains = listOf(1f, 2.5f, 2.5f, 3f, 1f, 1.5f, -2f, -3f, -2f, -1f),
             ),
-            EqPresetDef(id = 10, name = "Spatial", bands = DEFAULT_BASELINE_BANDS),
+            EqPresetDef(
+                id = 10,
+                name = "Spatial",
+                bands = DEFAULT_BASELINE_BANDS,
+                relativeUi10Gains = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            ),
+        )
+
+        fun ui10ForPreset(preset: EqPresetDef): EqParams = EqParams(
+            presetIndex = preset.id,
+            masterGainDb = preset.masterGainDb,
+            bands = MELOBUDS_PRO_FREQS.mapIndexed { idx, freq ->
+                EqBand(freqHz = freq, gainDb = preset.relativeUi10Gains.getOrElse(idx) { 0f }, q = 1.0f, bandType = 0)
+            },
         )
 
         fun nameForEqType(eqType: Int): String =
@@ -198,11 +222,18 @@ data class EqParams(
         }
 
         /**
-         * Extracts ONLY the 10 user graphic bands (31Hz-16kHz) from a device EQ readback,
-         * hiding QCY's internal 6 acoustic correction filters from the UI sliders.
+         * Extracts ONLY the 10 user graphic bands (31Hz-16kHz) from a device EQ readback.
+         * If the device is on a built-in QCY preset (no 31Hz-16kHz user bands), returns that
+         * preset's true relative 10-band acoustic curve so the UI accurately reflects the sound.
          */
         fun toUi10Bands(raw: EqParams): EqParams {
             val byFreq = raw.bands.filter { it.freqHz in USER_FREQ_SET }.associateBy { it.freqHz }
+            if (byFreq.isEmpty()) {
+                val preset = PRESET_CATALOG.firstOrNull { it.id == raw.presetIndex }
+                if (preset != null) {
+                    return ui10ForPreset(preset)
+                }
+            }
             val ten = MELOBUDS_PRO_FREQS.map { freq ->
                 byFreq[freq] ?: EqBand(freqHz = freq, gainDb = 0f, q = 1.0f, bandType = 0)
             }

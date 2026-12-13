@@ -138,7 +138,7 @@ fun EqStudioScreen(
                             RoundedCornerShape(10.dp),
                         )
                         .clickable {
-                            draft = EqParams.flat(preset.id)
+                            draft = EqParams.ui10ForPreset(preset)
                             onSelectPreset(idx)
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp),
