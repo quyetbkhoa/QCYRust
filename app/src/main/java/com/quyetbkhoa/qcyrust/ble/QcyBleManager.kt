@@ -468,11 +468,12 @@ class QcyBleManager(
             delay(70)
         }
 
-        // Fetch full 10-band EQ (eqChar read first, then notify fallback)
+        // Fetch full EQ (eqChar read first, then notify fallback)
         fetchEqParams(g)?.let { eq ->
             val inferredName = inferEqPresetName(eq)
-            Log.i(TAG, "Initial EQ synced: preset=${eq.presetIndex}, bands=${eq.bands.size}, name=$inferredName")
-            _session.update { it?.copy(eqParams = eq, activeEqPresetName = inferredName) }
+            val uiEq = EqParams.toUi10Bands(eq)
+            Log.i(TAG, "Initial EQ synced: eqType=${eq.presetIndex}, rawBands=${eq.bands.size}, name=$inferredName")
+            _session.update { it?.copy(eqParams = uiEq, activeEqPresetName = inferredName) }
         }
 
         delay(400)
@@ -605,8 +606,9 @@ class QcyBleManager(
                     val parsed = QcyCoreBridge.parseEqModel(raw)
                     if (parsed != null && parsed.bands.isNotEmpty()) {
                         val name = EqParams.nameForEqType(parsed.presetIndex)
-                        Log.i(TAG, "Parsed EQ notify: eqType=${parsed.presetIndex} ($name) bands=${parsed.bands.size}")
-                        _session.update { it?.copy(eqParams = parsed, activeEqPresetName = name) }
+                        val uiEq = EqParams.toUi10Bands(parsed)
+                        Log.i(TAG, "Parsed EQ notify: eqType=${parsed.presetIndex} ($name) rawBands=${parsed.bands.size}")
+                        _session.update { it?.copy(eqParams = uiEq, activeEqPresetName = name) }
                         pendingEqNotify?.complete(parsed)
                     } else {
                         val eqType = p[0]
@@ -897,10 +899,12 @@ class QcyBleManager(
 
     fun selectEqPreset(presetIndex: Int) {
         val def = EqParams.PRESET_CATALOG.getOrElse(presetIndex) { EqParams.PRESET_CATALOG.first() }
-        val targetEq = EqParams.forPreset(def)
-        _session.update { it?.copy(eqParams = targetEq, activeEqPresetName = def.name) }
+        val hwPacketEq = EqParams.forPreset(def)
+        // Show clean flat 10-band graphic EQ in UI; hide QCY's 6 internal acoustic filters
+        val uiFlat = EqParams.flat(def.id)
+        _session.update { it?.copy(eqParams = uiFlat, activeEqPresetName = def.name) }
         scope.launch {
-            val pkt = QcyCoreBridge.buildEqV2Packet(targetEq)
+            val pkt = QcyCoreBridge.buildEqV2Packet(hwPacketEq)
             val ok = sendCommandBytes(pkt)
             Log.i(TAG, "selectEqPreset(${def.name}) via 0x22 official id=${def.id} ok=$ok")
             delay(200)
@@ -909,12 +913,13 @@ class QcyBleManager(
     }
 
     fun applyCustomEq(params: EqParams) {
-        val customEq = params.copy(presetIndex = EqParams.CUSTOM_EQ_TYPE)
-        _session.update { it?.copy(eqParams = customEq, activeEqPresetName = "Custom") }
+        val ui10 = EqParams.toUi10Bands(params.copy(presetIndex = EqParams.CUSTOM_EQ_TYPE))
+        val hw16 = EqParams.buildCustomPacketParams(ui10)
+        _session.update { it?.copy(eqParams = ui10, activeEqPresetName = "Custom") }
         scope.launch {
-            val pkt = QcyCoreBridge.buildEqV2Packet(customEq)
+            val pkt = QcyCoreBridge.buildEqV2Packet(hw16)
             val ok = sendCommandBytes(pkt)
-            Log.i(TAG, "applyCustomEq eqType=255(0xFF) bands=${customEq.bands.size} ok=$ok")
+            Log.i(TAG, "applyCustomEq eqType=128(0x80) user10+base6=16 bands ok=$ok")
             delay(200)
             sendCommandBytes(QcyCoreBridge.buildRequestData(0x22))
         }

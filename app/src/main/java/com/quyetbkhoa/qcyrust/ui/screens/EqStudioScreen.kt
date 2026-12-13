@@ -59,13 +59,13 @@ fun EqStudioScreen(
 ) {
     val colors = FlatTheme.colors
     var draft by remember {
-        mutableStateOf(eqParams.copy(bands = eqParams.bands.sortedBy { it.freqHz }))
+        mutableStateOf(EqParams.toUi10Bands(eqParams))
     }
     var isDragging by remember { mutableStateOf(false) }
 
     LaunchedEffect(eqParams) {
         if (!isDragging) {
-            draft = eqParams.copy(bands = eqParams.bands.sortedBy { it.freqHz })
+            draft = EqParams.toUi10Bands(eqParams)
         }
     }
 
@@ -138,8 +138,7 @@ fun EqStudioScreen(
                             RoundedCornerShape(10.dp),
                         )
                         .clickable {
-                            val next = EqParams.forPreset(preset)
-                            draft = next.copy(bands = next.bands.sortedBy { it.freqHz })
+                            draft = EqParams.flat(preset.id)
                             onSelectPreset(idx)
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp),

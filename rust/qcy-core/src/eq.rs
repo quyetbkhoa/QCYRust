@@ -112,17 +112,15 @@ pub fn build_eq_direct_preset(preset_index: u8) -> Vec<u8> {
 }
 
 pub fn build_eq_v2_body(params: &EqParams, gain_limit_db: f32) -> Vec<u8> {
-    let mut valid_bands: Vec<&EqBand> = params
+    let valid_bands: Vec<&EqBand> = params
         .bands
         .iter()
         .filter(|b| (20..=20000).contains(&b.freq_hz))
         .take(20)
         .collect();
-    valid_bands.sort_by_key(|b| b.freq_hz);
 
-    // Pad to 10 slots with (freq=0, gain=0, q=0, type=255) like official QCYConnectManager
-    // so switching from 10-band Custom EQ to a 6-band official preset clears leftover bands.
-    let target_slots = valid_bands.len().max(10);
+    // Official QCYConnectManager pads to 20 slots with (freq=0, gain=0, q=0, type=255)
+    let target_slots = 20;
     let mut out = Vec::with_capacity(3 + target_slots * 7);
     out.push(params.preset_index);
     let master = (params.master_gain_db * 100.0).round() as i16;

@@ -88,8 +88,9 @@ data class EqParams(
     val bands: List<EqBand>,
 ) {
     companion object {
-        const val CUSTOM_EQ_TYPE = 255 // Official QCY EQParamListBean.eqType = 255 (0xFF)
+        const val CUSTOM_EQ_TYPE = 128 // Official QCYConnectManager saveIndex = 128 (0x80) when combining with base acoustic curve
         val MELOBUDS_PRO_FREQS = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+        private val USER_FREQ_SET = MELOBUDS_PRO_FREQS.toSet()
 
         private fun officialBands(
             freqs: List<Int>,
@@ -100,18 +101,18 @@ data class EqParams(
             EqBand(freqHz = freqs[i], gainDb = gains[i], q = qs[i], bandType = types[i])
         }
 
+        // Hidden acoustic driver correction baseline (Default preset id=1 from official QCY JSON).
+        // Official QCYConnectManager appends these 6 filters to the user's 10 custom graphic bands!
+        val DEFAULT_BASELINE_BANDS = officialBands(
+            listOf(30, 220, 900, 2800, 12000, 5300),
+            listOf(0f, -8f, -2f, 4f, 3f, -3f),
+            listOf(0.7f, 1f, 1.5f, 1f, 0.8f, 2f),
+            listOf(4, 0, 0, 0, 0, 0),
+        )
+
         // Exact official QCY MeloBuds Pro (19786) sys_eq table from QCY server controlPanel JSON
         val PRESET_CATALOG = listOf(
-            EqPresetDef(
-                id = 1,
-                name = "Default",
-                bands = officialBands(
-                    listOf(30, 220, 900, 2800, 12000, 5300),
-                    listOf(0f, -8f, -2f, 4f, 3f, -3f),
-                    listOf(0.7f, 1f, 1.5f, 1f, 0.8f, 2f),
-                    listOf(4, 0, 0, 0, 0, 0),
-                ),
-            ),
+            EqPresetDef(id = 1, name = "Default", bands = DEFAULT_BASELINE_BANDS),
             EqPresetDef(
                 id = 2,
                 name = "Pop",
@@ -162,16 +163,7 @@ data class EqParams(
                     listOf(4, 0, 0, 0, 0, 0),
                 ),
             ),
-            EqPresetDef(
-                id = 10,
-                name = "Spatial",
-                bands = officialBands(
-                    listOf(30, 220, 900, 2800, 12000, 5300),
-                    listOf(0f, -8f, -2f, 4f, 3f, -3f),
-                    listOf(0.7f, 1f, 1.5f, 1f, 0.8f, 2f),
-                    listOf(4, 0, 0, 0, 0, 0),
-                ),
-            ),
+            EqPresetDef(id = 10, name = "Spatial", bands = DEFAULT_BASELINE_BANDS),
         )
 
         fun nameForEqType(eqType: Int): String =
@@ -188,6 +180,38 @@ data class EqParams(
             masterGainDb = 0f,
             bands = MELOBUDS_PRO_FREQS.map { EqBand(freqHz = it, gainDb = 0f, q = 1.0f, bandType = 0) },
         )
+
+        /**
+         * Combines the user's 10 graphic EQ bands (31Hz-16kHz) with QCY's 6 hidden Default
+         * acoustic correction filters — matching official QCYConnectManager.setEQData() lines 489-505.
+         */
+        fun buildCustomPacketParams(user10: EqParams): EqParams {
+            val clean10 = MELOBUDS_PRO_FREQS.map { freq ->
+                user10.bands.firstOrNull { it.freqHz == freq }
+                    ?: EqBand(freqHz = freq, gainDb = 0f, q = 1.0f, bandType = 0)
+            }
+            return EqParams(
+                presetIndex = CUSTOM_EQ_TYPE,
+                masterGainDb = user10.masterGainDb,
+                bands = clean10 + DEFAULT_BASELINE_BANDS,
+            )
+        }
+
+        /**
+         * Extracts ONLY the 10 user graphic bands (31Hz-16kHz) from a device EQ readback,
+         * hiding QCY's internal 6 acoustic correction filters from the UI sliders.
+         */
+        fun toUi10Bands(raw: EqParams): EqParams {
+            val byFreq = raw.bands.filter { it.freqHz in USER_FREQ_SET }.associateBy { it.freqHz }
+            val ten = MELOBUDS_PRO_FREQS.map { freq ->
+                byFreq[freq] ?: EqBand(freqHz = freq, gainDb = 0f, q = 1.0f, bandType = 0)
+            }
+            return EqParams(
+                presetIndex = raw.presetIndex,
+                masterGainDb = if (byFreq.isEmpty()) 0f else raw.masterGainDb,
+                bands = ten,
+            )
+        }
     }
 }
 
