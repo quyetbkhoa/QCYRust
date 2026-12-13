@@ -151,7 +151,7 @@ fun TouchControlsScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Exposes QCY protocol keys 0x09/0x0A (Long Press) and 0x07/0x08 (Quad Tap). Note: Some MeloBuds Pro firmwares hardcode Long Press to ANC.",
+                        text = "Exposes QCY protocol keys 0x09/0x0A (Long Press) and 0x07/0x08 (Quad Tap). On QCY MeloBuds Pro firmware, Left Long Press is factory-locked to Gaming Mode and Right Long Press to ANC Mode.",
                         color = colors.textSecondary,
                         fontSize = 12.sp,
                     )

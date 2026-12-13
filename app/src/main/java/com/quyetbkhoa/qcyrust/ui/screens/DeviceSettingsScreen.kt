@@ -57,10 +57,8 @@ fun DeviceSettingsScreen(
     session: DeviceSession,
     themeMode: AppThemeMode,
     autoReconnect: Boolean,
-    soundFeedback: Boolean,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetAutoReconnect: (Boolean) -> Unit,
-    onSetSoundFeedback: (Boolean) -> Unit,
     onSetVolume: (Int, Int) -> Unit,
     onSetBalance: (Int) -> Unit,
     onSetAutoOff: (Int) -> Unit,
@@ -132,25 +130,6 @@ fun DeviceSettingsScreen(
                 selectedIndex = modes.indexOf(themeMode),
                 onSelect = { idx -> onSetThemeMode(modes[idx]) },
             )
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Touch Sound & Mode Voice", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Subtle tap clicks + ANC/Normal/Ambient voice without ducking music", color = colors.textSecondary, fontSize = 12.sp)
-                }
-                Switch(
-                    checked = soundFeedback,
-                    onCheckedChange = onSetSoundFeedback,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.onAccent,
-                        checkedTrackColor = colors.accent,
-                    ),
-                )
-            }
         }
 
         Spacer(Modifier.height(18.dp))

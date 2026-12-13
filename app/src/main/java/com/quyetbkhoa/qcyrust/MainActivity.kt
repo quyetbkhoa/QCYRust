@@ -62,7 +62,6 @@ class MainActivity : ComponentActivity() {
             val session by vm.session.collectAsState()
             val autoReconnect by vm.autoReconnect.collectAsState()
             val experimentalGestures by vm.experimentalGestures.collectAsState()
-            val soundFeedback by vm.soundFeedback.collectAsState()
             val statusMessage by vm.statusMessage.collectAsState()
 
             var permsGranted by remember { mutableStateOf(hasAllPerms()) }
@@ -181,10 +180,8 @@ class MainActivity : ComponentActivity() {
                                 session = s,
                                 themeMode = themeMode,
                                 autoReconnect = autoReconnect,
-                                soundFeedback = soundFeedback,
                                 onSetThemeMode = { vm.setThemeMode(it) },
                                 onSetAutoReconnect = { vm.setAutoReconnect(it) },
-                                onSetSoundFeedback = { vm.setSoundFeedback(it) },
                                 onSetVolume = { l, r -> vm.setVolume(l, r) },
                                 onSetBalance = { vm.setChannelBalance(it) },
                                 onSetAutoOff = { vm.setAutoOff(it) },

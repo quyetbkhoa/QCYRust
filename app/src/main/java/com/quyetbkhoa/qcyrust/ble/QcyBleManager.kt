@@ -319,7 +319,7 @@ class QcyBleManager(
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            Log.d(TAG, "onMtuChanged: mtu=$mtu status=$status")
+            Log.i(TAG, "onMtuChanged: mtu=$mtu status=$status")
             negotiatedMtu = mtu
             pendingMtu?.complete(mtu)
         }
@@ -491,6 +491,7 @@ class QcyBleManager(
 
     private fun updateKeyFuncBytes(bytes: ByteArray) {
         val map = QcyCoreBridge.parseKeyFunctionsModel(bytes)
+        Log.i(TAG, "KeyFunc raw=${bytes.toHex(32)} parsed=$map")
         if (map.isNotEmpty()) {
             val hasExt = map.keys.any { it >= 0x07 }
             _session.update {
@@ -812,10 +813,17 @@ class QcyBleManager(
             val g = gatt ?: return@launch
             val ch = keyFuncChar ?: return@launch
             val payload = QcyCoreBridge.serializeKeyFunctionsMap(current)
-            val ok = writeCharSuspend(g, ch, payload)
+            Log.i(TAG, "updateKeyMapping key=0x${keyId.toString(16)} func=$funcId payload=${payload.toHex(32)}")
+            val ok = writeCharSuspend(g, ch, payload, forceNoResponse = true)
             if (!ok) {
-                _statusMessage.value = "Failed to write key mapping (firmware may not support this gesture)"
+                _statusMessage.value = "Failed to write key mapping"
+                return@launch
             }
+            delay(200)
+            // Read back actual accepted mappings from firmware (0x2b + direct 0000000D)
+            sendCommandBytes(QcyCoreBridge.buildRequestData(0x2b))
+            delay(150)
+            readCharSuspend(g, ch)?.let { bytes -> updateKeyFuncBytes(bytes) }
         }
     }
 
