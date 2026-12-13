@@ -15,7 +15,7 @@ pub mod key_id {
     pub const RIGHT_LONG_PRESS: u8 = 0x0A;
 }
 
-/// MeloBuds Pro Function IDs.
+/// Official QCY MeloBuds Pro (19786) Function IDs from QCY server controlPanel JSON.
 pub mod func_id {
     pub const NONE: u8 = 0x00;
     pub const PLAY_PAUSE: u8 = 0x01;
@@ -25,7 +25,7 @@ pub mod func_id {
     pub const VOLUME_UP: u8 = 0x05;
     pub const VOLUME_DOWN: u8 = 0x06;
     pub const GAME_MODE: u8 = 0x07;
-    pub const ANC_MODE: u8 = 0x08;
+    pub const ANC_MODE: u8 = 0x0B; // 11 (official QCY cmd=11, NOT 8!)
 }
 
 pub fn parse_key_function_data(data: &[u8]) -> BTreeMap<u8, u8> {

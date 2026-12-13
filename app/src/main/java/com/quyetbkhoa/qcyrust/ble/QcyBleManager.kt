@@ -604,12 +604,20 @@ class QcyBleManager(
                     Log.i(TAG, "Notify EQ op=0x${cmd.opcode.toString(16)} payload=${raw.toHex(40)}")
                     val parsed = QcyCoreBridge.parseEqModel(raw)
                     if (parsed != null && parsed.bands.isNotEmpty()) {
-                        Log.i(TAG, "Parsed EQ notify: preset=${parsed.presetIndex} bands=${parsed.bands.size}")
-                        // Preserve activeEqPresetName chosen by user (firmware always echoes eqType=2 for custom curves)
-                        _session.update { it?.copy(eqParams = parsed) }
+                        val name = EqParams.nameForEqType(parsed.presetIndex)
+                        Log.i(TAG, "Parsed EQ notify: eqType=${parsed.presetIndex} ($name) bands=${parsed.bands.size}")
+                        _session.update { it?.copy(eqParams = parsed, activeEqPresetName = name) }
                         pendingEqNotify?.complete(parsed)
                     } else {
-                        Log.i(TAG, "Short EQ notify: eqType=${p[0]}")
+                        val eqType = p[0]
+                        val name = EqParams.nameForEqType(eqType)
+                        Log.i(TAG, "Short EQ notify: eqType=$eqType ($name)")
+                        _session.update { s ->
+                            s?.copy(
+                                eqParams = s.eqParams.copy(presetIndex = eqType),
+                                activeEqPresetName = name,
+                            )
+                        }
                     }
                 }
                 0x2f -> if (p.size >= 3) {
@@ -884,15 +892,8 @@ class QcyBleManager(
         scope.launch { sendCommandBytes(QcyCoreBridge.buildPowerManager(minutes)) }
     }
 
-    private fun inferEqPresetName(eq: EqParams): String {
-        val isFlat = eq.masterGainDb == 0f && eq.bands.all { kotlin.math.abs(it.gainDb) < 0.05f }
-        if (eq.presetIndex == 1 || isFlat) return "Default"
-        val matched = EqParams.PRESET_CATALOG.firstOrNull { def ->
-            !def.isDefaultFlat && def.gainsDb.size == eq.bands.size &&
-                def.gainsDb.indices.all { i -> kotlin.math.abs(def.gainsDb[i] - eq.bands[i].gainDb) < 0.25f }
-        }
-        return matched?.name ?: "Custom"
-    }
+    private fun inferEqPresetName(eq: EqParams): String =
+        EqParams.nameForEqType(eq.presetIndex)
 
     fun selectEqPreset(presetIndex: Int) {
         val def = EqParams.PRESET_CATALOG.getOrElse(presetIndex) { EqParams.PRESET_CATALOG.first() }
@@ -901,22 +902,19 @@ class QcyBleManager(
         scope.launch {
             val pkt = QcyCoreBridge.buildEqV2Packet(targetEq)
             val ok = sendCommandBytes(pkt)
-            Log.i(TAG, "selectEqPreset(${def.name}) via 0x22 eqType=${targetEq.presetIndex} ok=$ok")
+            Log.i(TAG, "selectEqPreset(${def.name}) via 0x22 official id=${def.id} ok=$ok")
             delay(200)
             sendCommandBytes(QcyCoreBridge.buildRequestData(0x22))
         }
     }
 
     fun applyCustomEq(params: EqParams) {
-        val isFlat = params.masterGainDb == 0f && params.bands.all { kotlin.math.abs(it.gainDb) < 0.05f }
-        val effectivePreset = if (isFlat) 1 else 2
-        val updated = params.copy(presetIndex = effectivePreset)
-        val label = if (isFlat) "Default" else "Custom"
-        _session.update { it?.copy(eqParams = updated, activeEqPresetName = label) }
+        val customEq = params.copy(presetIndex = EqParams.CUSTOM_EQ_TYPE)
+        _session.update { it?.copy(eqParams = customEq, activeEqPresetName = "Custom") }
         scope.launch {
-            val pkt = QcyCoreBridge.buildEqV2Packet(updated)
+            val pkt = QcyCoreBridge.buildEqV2Packet(customEq)
             val ok = sendCommandBytes(pkt)
-            Log.i(TAG, "applyCustomEq($label) eqType=$effectivePreset bands=${updated.bands.size} ok=$ok")
+            Log.i(TAG, "applyCustomEq eqType=255(0xFF) bands=${customEq.bands.size} ok=$ok")
             delay(200)
             sendCommandBytes(QcyCoreBridge.buildRequestData(0x22))
         }
@@ -934,17 +932,15 @@ class QcyBleManager(
         scope.launch {
             val g = gatt ?: return@launch
             val ch = keyFuncChar ?: return@launch
-            val payload = QcyCoreBridge.serializeKeyFunctionsMap(current)
-            Log.i(TAG, "updateKeyMapping key=0x${keyId.toString(16)} func=$funcId payload=${payload.toHex(32)}")
+            // Official QCYControlManager.setKeyFunction writes exact 2-byte [eventID, cmdID] to 0000000D!
+            val payload = byteArrayOf(keyId.toByte(), funcId.toByte())
+            Log.i(TAG, "updateKeyMapping official 2B key=0x${keyId.toString(16)} cmd=0x${funcId.toString(16)}")
             val ok = writeCharSuspend(g, ch, payload, preferNoResponse = true)
             if (!ok) {
                 _statusMessage.value = "Failed to write key mapping"
                 return@launch
             }
             delay(200)
-            // Read back actual accepted mappings from firmware (0x2b + direct 0000000D)
-            sendCommandBytes(QcyCoreBridge.buildRequestData(0x2b))
-            delay(150)
             readCharSuspend(g, ch)?.let { bytes -> updateKeyFuncBytes(bytes) }
         }
     }

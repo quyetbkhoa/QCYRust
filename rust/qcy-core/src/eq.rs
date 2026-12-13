@@ -112,24 +112,15 @@ pub fn build_eq_direct_preset(preset_index: u8) -> Vec<u8> {
 }
 
 pub fn build_eq_v2_body(params: &EqParams, gain_limit_db: f32) -> Vec<u8> {
-    // Firmware ignores custom band records when preset_index == 1 (factory Default curve).
-    // Use custom preset type 2 whenever sending custom non-flat EQ from Default.
-    let is_non_flat = params.master_gain_db.abs() > 0.01
-        || params.bands.iter().any(|b| b.gain_db.abs() > 0.01);
-    let effective_preset = if params.preset_index == 1 && is_non_flat {
-        2
-    } else {
-        params.preset_index
-    };
     let valid_bands: Vec<&EqBand> = params
         .bands
         .iter()
         .filter(|b| (20..=20000).contains(&b.freq_hz))
-        .take(10)
+        .take(20)
         .collect();
 
     let mut out = Vec::with_capacity(3 + valid_bands.len() * 7);
-    out.push(effective_preset);
+    out.push(params.preset_index);
     let master = (params.master_gain_db * 100.0).round() as i16;
     out.extend_from_slice(&master.to_le_bytes());
     for b in valid_bands {
@@ -183,8 +174,7 @@ mod tests {
         };
         let body = build_eq_v2_body(&params, 8.0);
         let parsed = parse_eq_v2_params(&body).unwrap();
-        // Non-flat custom EQ from Default (1) automatically promotes to custom preset type (2)
-        assert_eq!(parsed.preset_index, 2);
+        assert_eq!(parsed.preset_index, 1);
         assert!((parsed.master_gain_db - 0.5).abs() < 0.01);
         assert_eq!(parsed.bands.len(), 2);
         assert_eq!(parsed.bands[0].freq_hz, 31);

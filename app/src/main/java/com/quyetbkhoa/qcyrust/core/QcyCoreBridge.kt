@@ -76,9 +76,10 @@ data class EqBand(
 )
 
 data class EqPresetDef(
+    val id: Int,
     val name: String,
-    val gainsDb: List<Float>,
-    val isDefaultFlat: Boolean = false,
+    val bands: List<EqBand>,
+    val masterGainDb: Float = 0f,
 )
 
 data class EqParams(
@@ -87,39 +88,105 @@ data class EqParams(
     val bands: List<EqBand>,
 ) {
     companion object {
+        const val CUSTOM_EQ_TYPE = 255 // Official QCY EQParamListBean.eqType = 255 (0xFF)
         val MELOBUDS_PRO_FREQS = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
-        val MELOBUDS_PRO_PRESETS = listOf(
-            "Spatial",
-            "Default",
-            "Pop",
-            "Heavy Bass",
-            "Rock",
-            "Soft",
-            "Classic",
+
+        private fun officialBands(
+            freqs: List<Int>,
+            gains: List<Float>,
+            qs: List<Float>,
+            types: List<Int>,
+        ): List<EqBand> = freqs.indices.map { i ->
+            EqBand(freqHz = freqs[i], gainDb = gains[i], q = qs[i], bandType = types[i])
+        }
+
+        // Exact official QCY MeloBuds Pro (19786) sys_eq table from QCY server controlPanel JSON
+        val PRESET_CATALOG = listOf(
+            EqPresetDef(
+                id = 1,
+                name = "Default",
+                bands = officialBands(
+                    listOf(30, 220, 900, 2800, 12000, 5300),
+                    listOf(0f, -8f, -2f, 4f, 3f, -3f),
+                    listOf(0.7f, 1f, 1.5f, 1f, 0.8f, 2f),
+                    listOf(4, 0, 0, 0, 0, 0),
+                ),
+            ),
+            EqPresetDef(
+                id = 2,
+                name = "Pop",
+                bands = officialBands(
+                    listOf(30, 220, 2800, 12000, 5300, 60),
+                    listOf(0f, -8f, 3.5f, 3f, -3f, -3f),
+                    listOf(0.4f, 1f, 1f, 0.8f, 2f, 0.5f),
+                    listOf(4, 0, 0, 0, 0, 0),
+                ),
+            ),
+            EqPresetDef(
+                id = 3,
+                name = "Heavy Bass",
+                bands = officialBands(
+                    listOf(30, 220, 2800, 12000, 5300, 60),
+                    listOf(0f, -8f, 1f, 8f, -5f, 5f),
+                    listOf(0.7f, 1f, 1f, 0.8f, 2f, 0.6f),
+                    listOf(4, 0, 0, 0, 0, 0),
+                ),
+            ),
+            EqPresetDef(
+                id = 4,
+                name = "Rock",
+                bands = officialBands(
+                    listOf(30, 220, 2800, 12000, 5300, 60),
+                    listOf(0f, -10f, 2f, 3f, -1f, 3f),
+                    listOf(0.7f, 1f, 1f, 0.8f, 2f, 0.6f),
+                    listOf(4, 0, 0, 0, 0, 0),
+                ),
+            ),
+            EqPresetDef(
+                id = 5,
+                name = "Soft",
+                bands = officialBands(
+                    listOf(30, 220, 2800, 12000, 5300, 60),
+                    listOf(0f, -8f, 1f, 1f, -3f, -2f),
+                    listOf(0.4f, 1f, 1f, 0.8f, 2f, 0.5f),
+                    listOf(4, 0, 0, 0, 0, 0),
+                ),
+            ),
+            EqPresetDef(
+                id = 6,
+                name = "Classic",
+                bands = officialBands(
+                    listOf(30, 220, 2800, 12000, 5300, 60),
+                    listOf(0f, -5f, 1f, 1f, -5f, 2f),
+                    listOf(0.7f, 1f, 1f, 0.8f, 2f, 0.6f),
+                    listOf(4, 0, 0, 0, 0, 0),
+                ),
+            ),
+            EqPresetDef(
+                id = 10,
+                name = "Spatial",
+                bands = officialBands(
+                    listOf(30, 220, 900, 2800, 12000, 5300),
+                    listOf(0f, -8f, -2f, 4f, 3f, -3f),
+                    listOf(0.7f, 1f, 1.5f, 1f, 0.8f, 2f),
+                    listOf(4, 0, 0, 0, 0, 0),
+                ),
+            ),
         )
 
-        val PRESET_CATALOG = listOf(
-            EqPresetDef("Default", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), isDefaultFlat = true),
-            EqPresetDef("Pop", listOf(-1f, 1.5f, 3.5f, 4f, 2f, 0f, -1f, 1f, 2.5f, 3f)),
-            EqPresetDef("Heavy Bass", listOf(6f, 5.5f, 4f, 2f, 0f, 0f, 0.5f, 1f, 1.5f, 1f)),
-            EqPresetDef("Rock", listOf(4.5f, 3.5f, 1.5f, -1f, -1.5f, 0.5f, 2.5f, 4f, 4.5f, 4f)),
-            EqPresetDef("Soft", listOf(1f, 1.5f, 1f, 0f, -1f, -1.5f, -1f, 0.5f, 1.5f, 2f)),
-            EqPresetDef("Classic", listOf(3f, 2.5f, 1f, 0f, 0f, 0f, -1f, -1.5f, 1f, 2.5f)),
-            EqPresetDef("Spatial", listOf(2f, 1f, 0f, -1f, 0f, 1.5f, 3f, 3.5f, 4f, 3f)),
-        )
+        fun nameForEqType(eqType: Int): String =
+            PRESET_CATALOG.firstOrNull { it.id == eqType }?.name ?: "Custom"
 
         fun forPreset(preset: EqPresetDef): EqParams = EqParams(
-            presetIndex = if (preset.isDefaultFlat) 1 else 2,
-            masterGainDb = 0f,
-            bands = MELOBUDS_PRO_FREQS.mapIndexed { idx, freq ->
-                EqBand(freqHz = freq, gainDb = preset.gainsDb.getOrElse(idx) { 0f }, q = 1.5f, bandType = 0)
-            },
+            presetIndex = preset.id,
+            masterGainDb = preset.masterGainDb,
+            bands = preset.bands,
         )
 
-        fun flat(presetIndex: Int = 1): EqParams = EqParams(
+        fun flat(presetIndex: Int = CUSTOM_EQ_TYPE): EqParams = EqParams(
             presetIndex = presetIndex,
             masterGainDb = 0f,
-            bands = MELOBUDS_PRO_FREQS.map { EqBand(freqHz = it, gainDb = 0f, q = 1.5f, bandType = 0) },
+            bands = MELOBUDS_PRO_FREQS.map { EqBand(freqHz = it, gainDb = 0f, q = 1.0f, bandType = 0) },
         )
     }
 }
@@ -132,6 +199,11 @@ data class KeyGestureDef(
     val experimental: Boolean = false,
 )
 
+data class KeyFuncOption(
+    val cmdId: Int,
+    val label: String,
+)
+
 object QcyTouchCatalog {
     val STANDARD_GESTURES = listOf(
         KeyGestureDef("Single Tap", "1× touch", 0x01, 0x02),
@@ -139,25 +211,21 @@ object QcyTouchCatalog {
         KeyGestureDef("Triple Tap", "3× touch", 0x05, 0x06),
     )
 
-    val EXPERIMENTAL_GESTURES = listOf(
-        KeyGestureDef("Long Press", "Hold 1.5s (FW dependent)", 0x09, 0x0A, experimental = true),
-        KeyGestureDef("Quad Tap", "4× touch (FW dependent)", 0x07, 0x08, experimental = true),
-    )
-
-    val FUNCTIONS = listOf(
-        "Disabled",
-        "Play / Pause",
-        "Previous Track",
-        "Next Track",
-        "Voice Assistant",
-        "Volume Up",
-        "Volume Down",
-        "Gaming Mode",
-        "ANC Mode",
+    // Official QCY MeloBuds Pro (19786) cmd IDs from QCY server controlPanel JSON
+    val OPTIONS = listOf(
+        KeyFuncOption(0x00, "Disabled"),
+        KeyFuncOption(0x01, "Play / Pause"),
+        KeyFuncOption(0x02, "Previous Track"),
+        KeyFuncOption(0x03, "Next Track"),
+        KeyFuncOption(0x04, "Voice Assistant"),
+        KeyFuncOption(0x05, "Volume Up"),
+        KeyFuncOption(0x06, "Volume Down"),
+        KeyFuncOption(0x07, "Gaming Mode"),
+        KeyFuncOption(0x0B, "ANC Mode"), // Official cmd = 11 (0x0B)
     )
 
     fun labelForFunc(funcId: Int): String =
-        FUNCTIONS.getOrElse(funcId) { "Disabled" }
+        OPTIONS.firstOrNull { it.cmdId == funcId }?.label ?: "Unknown (0x${funcId.toString(16)})"
 }
 
 object AutoOffCatalog {

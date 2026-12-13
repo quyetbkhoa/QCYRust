@@ -252,14 +252,14 @@ fun TouchControlsScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(12.dp))
-                    QcyTouchCatalog.FUNCTIONS.forEachIndexed { funcId, label ->
-                        val selected = funcId == currentFunc
+                    QcyTouchCatalog.OPTIONS.forEach { option ->
+                        val selected = option.cmdId == currentFunc
                         PickerRow(
-                            title = label,
+                            title = option.label,
                             subtitle = null,
                             selected = selected,
                             onClick = {
-                                onUpdateKey(currentSheet.keyId, funcId)
+                                onUpdateKey(currentSheet.keyId, option.cmdId)
                                 sheet = null
                             },
                         )
