@@ -52,6 +52,7 @@ import kotlin.math.roundToInt
 @Composable
 fun EqStudioScreen(
     eqParams: EqParams,
+    activePresetName: String,
     onSelectPreset: (Int) -> Unit,
     onApplyCustomEq: (EqParams) -> Unit,
     onBack: () -> Unit,
@@ -114,7 +115,7 @@ fun EqStudioScreen(
 
         Spacer(Modifier.height(18.dp))
 
-        // Built-in Presets
+        // Built-in Presets + Custom badge
         FlatSectionLabel("Presets")
         Spacer(Modifier.height(8.dp))
         Row(
@@ -123,8 +124,8 @@ fun EqStudioScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            EqParams.MELOBUDS_PRO_PRESETS.forEachIndexed { idx, name ->
-                val active = draft.presetIndex == idx
+            EqParams.PRESET_CATALOG.forEachIndexed { idx, preset ->
+                val active = activePresetName == preset.name
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -135,16 +136,32 @@ fun EqStudioScreen(
                             RoundedCornerShape(10.dp),
                         )
                         .clickable {
-                            draft = draft.copy(presetIndex = idx)
+                            draft = EqParams.forPreset(preset)
                             onSelectPreset(idx)
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                 ) {
                     Text(
-                        text = name,
+                        text = preset.name,
                         color = if (active) colors.onAccent else colors.textPrimary,
                         fontSize = 13.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+            if (activePresetName == "Custom") {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.accent)
+                        .border(1.dp, colors.accent, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        text = "Custom",
+                        color = colors.onAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }

@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             EqStudioScreen(
                                 eqParams = s.eqParams,
+                                activePresetName = s.activeEqPresetName,
                                 onSelectPreset = { vm.selectEqPreset(it) },
                                 onApplyCustomEq = { vm.applyCustomEq(it) },
                                 onBack = { vm.navigateBack() },

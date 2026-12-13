@@ -75,6 +75,12 @@ data class EqBand(
     val bandType: Int = 0,
 )
 
+data class EqPresetDef(
+    val name: String,
+    val gainsDb: List<Float>,
+    val isDefaultFlat: Boolean = false,
+)
+
 data class EqParams(
     val presetIndex: Int,
     val masterGainDb: Float,
@@ -92,10 +98,28 @@ data class EqParams(
             "Classic",
         )
 
+        val PRESET_CATALOG = listOf(
+            EqPresetDef("Default", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), isDefaultFlat = true),
+            EqPresetDef("Pop", listOf(-1f, 1.5f, 3.5f, 4f, 2f, 0f, -1f, 1f, 2.5f, 3f)),
+            EqPresetDef("Heavy Bass", listOf(6f, 5.5f, 4f, 2f, 0f, 0f, 0.5f, 1f, 1.5f, 1f)),
+            EqPresetDef("Rock", listOf(4.5f, 3.5f, 1.5f, -1f, -1.5f, 0.5f, 2.5f, 4f, 4.5f, 4f)),
+            EqPresetDef("Soft", listOf(1f, 1.5f, 1f, 0f, -1f, -1.5f, -1f, 0.5f, 1.5f, 2f)),
+            EqPresetDef("Classic", listOf(3f, 2.5f, 1f, 0f, 0f, 0f, -1f, -1.5f, 1f, 2.5f)),
+            EqPresetDef("Spatial", listOf(2f, 1f, 0f, -1f, 0f, 1.5f, 3f, 3.5f, 4f, 3f)),
+        )
+
+        fun forPreset(preset: EqPresetDef): EqParams = EqParams(
+            presetIndex = if (preset.isDefaultFlat) 1 else 2,
+            masterGainDb = 0f,
+            bands = MELOBUDS_PRO_FREQS.mapIndexed { idx, freq ->
+                EqBand(freqHz = freq, gainDb = preset.gainsDb.getOrElse(idx) { 0f }, q = 1.5f, bandType = 0)
+            },
+        )
+
         fun flat(presetIndex: Int = 1): EqParams = EqParams(
             presetIndex = presetIndex,
             masterGainDb = 0f,
-            bands = MELOBUDS_PRO_FREQS.map { EqBand(freqHz = it, gainDb = 0f, q = 1.0f, bandType = 0) },
+            bands = MELOBUDS_PRO_FREQS.map { EqBand(freqHz = it, gainDb = 0f, q = 1.5f, bandType = 0) },
         )
     }
 }
@@ -246,6 +270,7 @@ data class DeviceSession(
     val channelBalance: Int = 50,
     val autoOffMinutes: Int = AutoOffCatalog.DISABLED,
     val eqParams: EqParams = EqParams.flat(1),
+    val activeEqPresetName: String = "Default",
     val keyMappings: Map<Int, Int> = emptyMap(),
     val deviceReportedExtendedKeys: Boolean = false,
 )

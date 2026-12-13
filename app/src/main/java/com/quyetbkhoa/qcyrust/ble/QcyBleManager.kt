@@ -470,8 +470,9 @@ class QcyBleManager(
 
         // Fetch full 10-band EQ (eqChar read first, then notify fallback)
         fetchEqParams(g)?.let { eq ->
-            Log.i(TAG, "Initial EQ synced: preset=${eq.presetIndex}, bands=${eq.bands.size}")
-            _session.update { it?.copy(eqParams = eq) }
+            val inferredName = inferEqPresetName(eq)
+            Log.i(TAG, "Initial EQ synced: preset=${eq.presetIndex}, bands=${eq.bands.size}, name=$inferredName")
+            _session.update { it?.copy(eqParams = eq, activeEqPresetName = inferredName) }
         }
 
         delay(400)
@@ -604,14 +605,11 @@ class QcyBleManager(
                     val parsed = QcyCoreBridge.parseEqModel(raw)
                     if (parsed != null && parsed.bands.isNotEmpty()) {
                         Log.i(TAG, "Parsed EQ notify: preset=${parsed.presetIndex} bands=${parsed.bands.size}")
+                        // Preserve activeEqPresetName chosen by user (firmware always echoes eqType=2 for custom curves)
                         _session.update { it?.copy(eqParams = parsed) }
                         pendingEqNotify?.complete(parsed)
                     } else {
-                        val presetIdx = p[0]
-                        Log.i(TAG, "Short EQ notify: preset=$presetIdx")
-                        _session.update { s ->
-                            s?.copy(eqParams = s.eqParams.copy(presetIndex = presetIdx))
-                        }
+                        Log.i(TAG, "Short EQ notify: eqType=${p[0]}")
                     }
                 }
                 0x2f -> if (p.size >= 3) {
@@ -886,40 +884,40 @@ class QcyBleManager(
         scope.launch { sendCommandBytes(QcyCoreBridge.buildPowerManager(minutes)) }
     }
 
+    private fun inferEqPresetName(eq: EqParams): String {
+        val isFlat = eq.masterGainDb == 0f && eq.bands.all { kotlin.math.abs(it.gainDb) < 0.05f }
+        if (eq.presetIndex == 1 || isFlat) return "Default"
+        val matched = EqParams.PRESET_CATALOG.firstOrNull { def ->
+            !def.isDefaultFlat && def.gainsDb.size == eq.bands.size &&
+                def.gainsDb.indices.all { i -> kotlin.math.abs(def.gainsDb[i] - eq.bands[i].gainDb) < 0.25f }
+        }
+        return matched?.name ?: "Custom"
+    }
+
     fun selectEqPreset(presetIndex: Int) {
-        _session.update { s -> s?.copy(eqParams = s.eqParams.copy(presetIndex = presetIndex)) }
+        val def = EqParams.PRESET_CATALOG.getOrElse(presetIndex) { EqParams.PRESET_CATALOG.first() }
+        val targetEq = EqParams.forPreset(def)
+        _session.update { it?.copy(eqParams = targetEq, activeEqPresetName = def.name) }
         scope.launch {
-            val g = gatt ?: return@launch
-            val ch = eqChar
-            var wroteDirect = false
-            if (ch != null) {
-                wroteDirect = writeCharSuspend(g, ch, QcyCoreBridge.buildEqDirectPreset(presetIndex), preferNoResponse = true)
-                Log.i(TAG, "selectEqPreset($presetIndex) direct 0000000B ok=$wroteDirect")
-            }
-            if (!wroteDirect) {
-                val ok = sendCommandBytes(QcyCoreBridge.buildEqPresetSelect(presetIndex))
-                Log.i(TAG, "selectEqPreset($presetIndex) fallback cmd 0x22 ok=$ok")
-            }
-            delay(250)
-            val fetched = fetchEqParams(g)
-            if (fetched != null) {
-                Log.i(TAG, "selectEqPreset($presetIndex) fetched preset=${fetched.presetIndex} bands=${fetched.bands.size}")
-                _session.update { it?.copy(eqParams = fetched) }
-            }
+            val pkt = QcyCoreBridge.buildEqV2Packet(targetEq)
+            val ok = sendCommandBytes(pkt)
+            Log.i(TAG, "selectEqPreset(${def.name}) via 0x22 eqType=${targetEq.presetIndex} ok=$ok")
+            delay(200)
+            sendCommandBytes(QcyCoreBridge.buildRequestData(0x22))
         }
     }
 
     fun applyCustomEq(params: EqParams) {
-        val effectivePreset = if (params.presetIndex == 1 &&
-            (params.masterGainDb != 0f || params.bands.any { it.gainDb != 0f })
-        ) 2 else params.presetIndex
+        val isFlat = params.masterGainDb == 0f && params.bands.all { kotlin.math.abs(it.gainDb) < 0.05f }
+        val effectivePreset = if (isFlat) 1 else 2
         val updated = params.copy(presetIndex = effectivePreset)
-        _session.update { it?.copy(eqParams = updated) }
+        val label = if (isFlat) "Default" else "Custom"
+        _session.update { it?.copy(eqParams = updated, activeEqPresetName = label) }
         scope.launch {
             val pkt = QcyCoreBridge.buildEqV2Packet(updated)
             val ok = sendCommandBytes(pkt)
-            Log.i(TAG, "applyCustomEq preset=$effectivePreset bands=${updated.bands.size} ok=$ok")
-            delay(250)
+            Log.i(TAG, "applyCustomEq($label) eqType=$effectivePreset bands=${updated.bands.size} ok=$ok")
+            delay(200)
             sendCommandBytes(QcyCoreBridge.buildRequestData(0x22))
         }
     }

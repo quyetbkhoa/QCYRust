@@ -353,11 +353,10 @@ fun DashboardScreen(
         // Navigation Cards
         FlatSectionLabel("Customize")
         Spacer(Modifier.height(8.dp))
-        val activePresetName = EqParams.MELOBUDS_PRO_PRESETS.getOrElse(session.eqParams.presetIndex) { "Custom" }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NavCard(
                 title = "EQ Studio",
-                subtitle = "10-band parametric · Active: $activePresetName",
+                subtitle = "10-band parametric · Active: ${session.activeEqPresetName}",
                 icon = Icons.Rounded.Equalizer,
                 onClick = { onNavigate(AppScreen.EQ_STUDIO) },
             )
