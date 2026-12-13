@@ -32,7 +32,12 @@ pub fn parse_key_function_data(data: &[u8]) -> BTreeMap<u8, u8> {
     let mut map = BTreeMap::new();
     let mut i = 0;
     while i + 1 < data.len() {
-        map.insert(data[i], data[i + 1]);
+        let k = data[i];
+        let v = data[i + 1];
+        // Ignore trailing 0x00 padding pairs from fixed-size 20-byte firmware buffers
+        if k != 0x00 {
+            map.insert(k, v);
+        }
         i += 2;
     }
     map
@@ -41,8 +46,10 @@ pub fn parse_key_function_data(data: &[u8]) -> BTreeMap<u8, u8> {
 pub fn serialize_key_functions(mappings: &BTreeMap<u8, u8>) -> Vec<u8> {
     let mut out = Vec::with_capacity(mappings.len() * 2);
     for (&k, &v) in mappings {
-        out.push(k);
-        out.push(v);
+        if k != 0x00 {
+            out.push(k);
+            out.push(v);
+        }
     }
     out
 }
