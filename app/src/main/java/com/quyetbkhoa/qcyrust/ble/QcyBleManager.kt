@@ -14,13 +14,17 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import com.quyetbkhoa.qcyrust.core.AncMode
 import com.quyetbkhoa.qcyrust.core.ConnectionStatus
 import com.quyetbkhoa.qcyrust.core.DeviceSession
 import com.quyetbkhoa.qcyrust.core.DiscoveredQcyDevice
 import com.quyetbkhoa.qcyrust.core.EqParams
+import com.quyetbkhoa.qcyrust.core.OverrideAction
 import com.quyetbkhoa.qcyrust.core.QcyCoreBridge
 import com.quyetbkhoa.qcyrust.core.QcyUuids
 import com.quyetbkhoa.qcyrust.core.SavedDevice
@@ -70,7 +74,11 @@ class QcyBleManager(
     private val _ancNotifyEvent = MutableSharedFlow<AncMode>(extraBufferCapacity = 4)
     val ancNotifyEvent: SharedFlow<AncMode> = _ancNotifyEvent.asSharedFlow()
 
-    private var initialAncSynced = false
+    private var initialSyncComplete = false
+    private var lastAppGamingWriteMs = 0L
+    private var lastAppAncWriteMs = 0L
+    private var lastOverrideTriggerMs = 0L
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private var gatt: BluetoothGatt? = null
     private var commandChar: BluetoothGattCharacteristic? = null
@@ -198,7 +206,7 @@ class QcyBleManager(
         userInitiatedDisconnect = false
         currentTarget = device
         _status.value = ConnectionStatus.CONNECTING
-        initialAncSynced = false
+        initialSyncComplete = false
 
         _session.value = DeviceSession(
             address = device.address,
@@ -274,8 +282,10 @@ class QcyBleManager(
     fun disconnect() {
         userInitiatedDisconnect = true
         pendingRebootReconnect = false
+        initialSyncComplete = false
         reconnectJob?.cancel()
         closeGattInternal()
+        QcyForegroundService.stop(context)
         _status.value = ConnectionStatus.DISCONNECTED
         _session.value = null
     }
@@ -346,6 +356,9 @@ class QcyBleManager(
             keyFuncChar = service.getCharacteristic(QcyUuids.KEY_FUNCTION)
 
             _status.value = ConnectionStatus.CONNECTED
+            if (prefs.overridesEnabled) {
+                QcyForegroundService.start(context)
+            }
             scope.launch {
                 initializeSession(g)
             }
@@ -457,9 +470,13 @@ class QcyBleManager(
 
         // Fetch full 10-band EQ (eqChar read first, then notify fallback)
         fetchEqParams(g)?.let { eq ->
-            Log.d(TAG, "Initial EQ synced: preset=${eq.presetIndex}, bands=${eq.bands.size}")
+            Log.i(TAG, "Initial EQ synced: preset=${eq.presetIndex}, bands=${eq.bands.size}")
             _session.update { it?.copy(eqParams = eq) }
         }
+
+        delay(400)
+        initialSyncComplete = true
+        Log.i(TAG, "Initial sync complete — BLE Override Engine armed")
     }
 
     private fun updateBatteryBytes(bytes: ByteArray) {
@@ -510,22 +527,65 @@ class QcyBleManager(
             when (cmd.opcode) {
                 0x17 -> if (p.size >= 3) {
                     QcyCoreBridge.decodeAncAckModel(p[0], p[1], p[2])?.let { (mode, lvl) ->
-                        val prevMode = _session.value?.ancMode
-                        _session.update {
-                            it?.copy(
-                                ancMode = mode,
-                                ancLevel = lvl,
-                                lastAncSubMode = if (mode.isAncGroup) mode else it.lastAncSubMode,
-                            )
+                        val prevSession = _session.value
+                        val prevMode = prevSession?.ancMode
+                        val prevLvl = prevSession?.ancLevel ?: 0
+                        val now = SystemClock.elapsedRealtime()
+                        val fromApp = (now - lastAppAncWriteMs) < OVERRIDE_SUPPRESS_MS
+
+                        if (initialSyncComplete && !fromApp && prevMode != null && prevMode != mode &&
+                            prefs.overridesEnabled && prefs.rightLongPressOverride != OverrideAction.DEFAULT &&
+                            (now - lastOverrideTriggerMs) > 600L
+                        ) {
+                            lastOverrideTriggerMs = now
+                            val action = prefs.rightLongPressOverride
+                            Log.i(TAG, "INTERCEPT Right Long Press (0x17 $prevMode->$mode) -> $action")
+                            scope.launch {
+                                // Revert earbuds back to previous ANC mode first
+                                lastAppAncWriteMs = SystemClock.elapsedRealtime()
+                                sendCommandBytes(QcyCoreBridge.buildAncCommand(prevMode.id, prevLvl))
+                                executeOverrideAction(action, prevSession)
+                            }
+                        } else {
+                            _session.update {
+                                it?.copy(
+                                    ancMode = mode,
+                                    ancLevel = lvl,
+                                    lastAncSubMode = if (mode.isAncGroup) mode else it.lastAncSubMode,
+                                )
+                            }
+                            if (initialSyncComplete && prevMode != mode) {
+                                _ancNotifyEvent.tryEmit(mode)
+                            }
                         }
-                        if (!initialAncSynced) {
-                            initialAncSynced = true
-                        } else if (prevMode != mode) {
-                            _ancNotifyEvent.tryEmit(mode)
-                        }
+                        Unit
                     }
                 }
-                0x09 -> if (p.isNotEmpty()) _session.update { it?.copy(gamingMode = p[0] == 0x01) }
+                0x09 -> if (p.isNotEmpty()) {
+                    val newGaming = p[0] == 0x01
+                    val prevSession = _session.value
+                    val prevGaming = prevSession?.gamingMode
+                    val now = SystemClock.elapsedRealtime()
+                    val fromApp = (now - lastAppGamingWriteMs) < OVERRIDE_SUPPRESS_MS
+
+                    if (initialSyncComplete && !fromApp && prevGaming != null && prevGaming != newGaming &&
+                        prefs.overridesEnabled && prefs.leftLongPressOverride != OverrideAction.DEFAULT &&
+                        (now - lastOverrideTriggerMs) > 600L
+                    ) {
+                        lastOverrideTriggerMs = now
+                        val action = prefs.leftLongPressOverride
+                        Log.i(TAG, "INTERCEPT Left Long Press (0x09 $prevGaming->$newGaming) -> $action")
+                        scope.launch {
+                            // Revert Gaming Mode back to its previous state
+                            lastAppGamingWriteMs = SystemClock.elapsedRealtime()
+                            sendCommandBytes(QcyCoreBridge.buildLowLatency(prevGaming))
+                            delay(80)
+                            executeOverrideAction(action, prevSession)
+                        }
+                    } else {
+                        _session.update { it?.copy(gamingMode = newGaming) }
+                    }
+                }
                 0x23 -> if (p.isNotEmpty()) _session.update { it?.copy(ldac = p[0] == 0x01) }
                 0x24 -> if (p.isNotEmpty()) _session.update { it?.copy(dualDevice = p[0] == 0x01) }
                 0x10 -> if (p.isNotEmpty()) _session.update { it?.copy(sleepMode = p[0] == 0x01) }
@@ -698,10 +758,67 @@ class QcyBleManager(
         return null
     }
 
+    private suspend fun executeOverrideAction(action: OverrideAction, current: DeviceSession) {
+        when (action) {
+            OverrideAction.DEFAULT, OverrideAction.DISABLE_REVERT -> Unit
+            OverrideAction.CYCLE_ANC -> {
+                val nextMode = when {
+                    current.ancMode.isAncGroup -> AncMode.TRANSPARENCY
+                    current.ancMode == AncMode.TRANSPARENCY -> AncMode.OFF
+                    else -> current.lastAncSubMode
+                }
+                setAnc(nextMode, nextMode.defaultLevel)
+            }
+            OverrideAction.TOGGLE_ANC_TRANS -> {
+                val nextMode = if (current.ancMode.isAncGroup) AncMode.TRANSPARENCY else current.lastAncSubMode
+                setAnc(nextMode, nextMode.defaultLevel)
+            }
+            OverrideAction.TOGGLE_ANC_OFF -> {
+                val nextMode = if (current.ancMode.isAncGroup) AncMode.OFF else current.lastAncSubMode
+                setAnc(nextMode, nextMode.defaultLevel)
+            }
+            OverrideAction.TOGGLE_GAMING -> {
+                setGamingMode(!current.gamingMode)
+            }
+            OverrideAction.PLAY_PAUSE -> dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            OverrideAction.NEXT_TRACK -> dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            OverrideAction.PREV_TRACK -> dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            OverrideAction.VOLUME_UP -> {
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_RAISE,
+                    AudioManager.FLAG_SHOW_UI,
+                )
+            }
+            OverrideAction.VOLUME_DOWN -> {
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_LOWER,
+                    AudioManager.FLAG_SHOW_UI,
+                )
+            }
+        }
+    }
+
+    private fun dispatchMediaKey(keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    fun syncForegroundServiceState() {
+        if (_status.value == ConnectionStatus.CONNECTED && prefs.overridesEnabled) {
+            QcyForegroundService.start(context)
+        } else if (!prefs.overridesEnabled) {
+            QcyForegroundService.stop(context)
+        }
+    }
+
     // ---- High-level Device Commands (powered by Rust qcy-core) ----
 
     fun setAnc(mode: AncMode, level: Int = mode.defaultLevel) {
         val clamped = level.coerceIn(0, (mode.levels - 1).coerceAtLeast(0))
+        lastAppAncWriteMs = SystemClock.elapsedRealtime()
         _session.update {
             it?.copy(
                 ancMode = mode,
@@ -715,6 +832,7 @@ class QcyBleManager(
     }
 
     fun setGamingMode(enabled: Boolean) {
+        lastAppGamingWriteMs = SystemClock.elapsedRealtime()
         _session.update { it?.copy(gamingMode = enabled) }
         scope.launch { sendCommandBytes(QcyCoreBridge.buildLowLatency(enabled)) }
     }
@@ -803,6 +921,7 @@ class QcyBleManager(
 
     companion object {
         private const val TAG = "QCY_BLE"
+        private const val OVERRIDE_SUPPRESS_MS = 1800L
     }
 
     fun updateKeyMapping(keyId: Int, funcId: Int) {

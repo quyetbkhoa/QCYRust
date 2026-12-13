@@ -2,15 +2,15 @@ package com.quyetbkhoa.qcyrust.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
-import com.quyetbkhoa.qcyrust.ble.QcyBleManager
+import com.quyetbkhoa.qcyrust.QcyApp
 import com.quyetbkhoa.qcyrust.core.AncMode
 import com.quyetbkhoa.qcyrust.core.AppThemeMode
 import com.quyetbkhoa.qcyrust.core.ConnectionStatus
 import com.quyetbkhoa.qcyrust.core.DeviceSession
 import com.quyetbkhoa.qcyrust.core.DiscoveredQcyDevice
 import com.quyetbkhoa.qcyrust.core.EqParams
+import com.quyetbkhoa.qcyrust.core.OverrideAction
 import com.quyetbkhoa.qcyrust.core.SavedDevice
-import com.quyetbkhoa.qcyrust.data.PrefsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,8 +24,9 @@ enum class AppScreen {
 }
 
 class QcyViewModel(application: Application) : AndroidViewModel(application) {
-    val prefs = PrefsStore(application)
-    val ble = QcyBleManager(application, prefs)
+    private val app = application as QcyApp
+    val prefs = app.prefs
+    val ble = app.ble
 
     private val _themeMode = MutableStateFlow(prefs.themeMode)
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
@@ -33,13 +34,21 @@ class QcyViewModel(application: Application) : AndroidViewModel(application) {
     private val _autoReconnect = MutableStateFlow(prefs.autoReconnect)
     val autoReconnect: StateFlow<Boolean> = _autoReconnect.asStateFlow()
 
-    private val _experimentalGestures = MutableStateFlow(prefs.experimentalGestures)
-    val experimentalGestures: StateFlow<Boolean> = _experimentalGestures.asStateFlow()
+    private val _overridesEnabled = MutableStateFlow(prefs.overridesEnabled)
+    val overridesEnabled: StateFlow<Boolean> = _overridesEnabled.asStateFlow()
+
+    private val _leftLongPressOverride = MutableStateFlow(prefs.leftLongPressOverride)
+    val leftLongPressOverride: StateFlow<OverrideAction> = _leftLongPressOverride.asStateFlow()
+
+    private val _rightLongPressOverride = MutableStateFlow(prefs.rightLongPressOverride)
+    val rightLongPressOverride: StateFlow<OverrideAction> = _rightLongPressOverride.asStateFlow()
 
     private val _savedDevice = MutableStateFlow(prefs.getSavedDevice())
     val savedDevice: StateFlow<SavedDevice?> = _savedDevice.asStateFlow()
 
-    private val _screen = MutableStateFlow(AppScreen.SCAN)
+    private val _screen = MutableStateFlow(
+        if (ble.session.value != null) AppScreen.DASHBOARD else AppScreen.SCAN
+    )
     val screen: StateFlow<AppScreen> = _screen.asStateFlow()
 
     val scanning: StateFlow<Boolean> = ble.scanning
@@ -58,9 +67,20 @@ class QcyViewModel(application: Application) : AndroidViewModel(application) {
         _autoReconnect.value = enabled
     }
 
-    fun setExperimentalGestures(enabled: Boolean) {
-        prefs.experimentalGestures = enabled
-        _experimentalGestures.value = enabled
+    fun setOverridesEnabled(enabled: Boolean) {
+        prefs.overridesEnabled = enabled
+        _overridesEnabled.value = enabled
+        ble.syncForegroundServiceState()
+    }
+
+    fun setLeftLongPressOverride(action: OverrideAction) {
+        prefs.leftLongPressOverride = action
+        _leftLongPressOverride.value = action
+    }
+
+    fun setRightLongPressOverride(action: OverrideAction) {
+        prefs.rightLongPressOverride = action
+        _rightLongPressOverride.value = action
     }
 
     fun navigate(target: AppScreen) {
@@ -121,10 +141,4 @@ class QcyViewModel(application: Application) : AndroidViewModel(application) {
     fun resetDefaults() = ble.resetDefaults()
     fun factoryReset() = ble.factoryReset()
     fun refreshBattery() = ble.refreshBattery()
-
-    override fun onCleared() {
-        super.onCleared()
-        ble.stopScan()
-        ble.disconnect()
-    }
 }

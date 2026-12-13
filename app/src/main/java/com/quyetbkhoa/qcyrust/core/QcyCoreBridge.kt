@@ -143,6 +143,56 @@ object AutoOffCatalog {
         if (minutes >= DISABLED || minutes <= 0) "Never" else "$minutes min"
 }
 
+/**
+ * App-level BLE Intercept overrides for hardware-locked Long Press gestures on QCY MeloBuds Pro.
+ */
+enum class OverrideAction(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+) {
+    DEFAULT("default", "Default (Firmware)", "Keep original earbud behavior"),
+    DISABLE_REVERT("disable", "Disable / Block", "Auto-revert firmware action immediately"),
+    CYCLE_ANC("cycle_anc", "Cycle ANC → Ambient → Off", "Switch noise control modes"),
+    TOGGLE_ANC_TRANS("anc_trans", "Toggle ANC ↔ Transparency", "Switch between ANC and Ambient"),
+    TOGGLE_ANC_OFF("anc_off", "Toggle ANC ↔ Off", "Switch between ANC and Normal"),
+    TOGGLE_GAMING("gaming", "Toggle Gaming Mode", "Low-latency mode on/off"),
+    PLAY_PAUSE("play_pause", "Play / Pause", "Control media playback"),
+    NEXT_TRACK("next_track", "Next Track", "Skip to next song"),
+    PREV_TRACK("prev_track", "Previous Track", "Go to previous song"),
+    VOLUME_UP("vol_up", "Volume Up", "Increase media volume"),
+    VOLUME_DOWN("vol_down", "Volume Down", "Decrease media volume");
+
+    companion object {
+        fun fromId(id: String?): OverrideAction =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
+
+        val LEFT_OPTIONS = listOf(
+            DEFAULT,
+            CYCLE_ANC,
+            TOGGLE_ANC_TRANS,
+            TOGGLE_ANC_OFF,
+            DISABLE_REVERT,
+            PLAY_PAUSE,
+            NEXT_TRACK,
+            PREV_TRACK,
+            VOLUME_UP,
+            VOLUME_DOWN,
+        )
+
+        val RIGHT_OPTIONS = listOf(
+            DEFAULT,
+            DISABLE_REVERT,
+            TOGGLE_GAMING,
+            PLAY_PAUSE,
+            NEXT_TRACK,
+            PREV_TRACK,
+            VOLUME_UP,
+            VOLUME_DOWN,
+        )
+    }
+}
+
 data class DiscoveredQcyDevice(
     val address: String,
     val name: String,

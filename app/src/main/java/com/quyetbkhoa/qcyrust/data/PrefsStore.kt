@@ -2,6 +2,7 @@ package com.quyetbkhoa.qcyrust.data
 
 import android.content.Context
 import com.quyetbkhoa.qcyrust.core.AppThemeMode
+import com.quyetbkhoa.qcyrust.core.OverrideAction
 import com.quyetbkhoa.qcyrust.core.SavedDevice
 
 class PrefsStore(context: Context) {
@@ -19,9 +20,17 @@ class PrefsStore(context: Context) {
         get() = prefs.getBoolean(KEY_EXPERIMENTAL_GESTURES, false)
         set(value) = prefs.edit().putBoolean(KEY_EXPERIMENTAL_GESTURES, value).apply()
 
-    var soundFeedbackEnabled: Boolean
-        get() = prefs.getBoolean(KEY_SOUND_FEEDBACK, true)
-        set(value) = prefs.edit().putBoolean(KEY_SOUND_FEEDBACK, value).apply()
+    var overridesEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OVERRIDES_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_OVERRIDES_ENABLED, value).apply()
+
+    var leftLongPressOverride: OverrideAction
+        get() = OverrideAction.fromId(prefs.getString(KEY_OVERRIDE_LEFT_LP, OverrideAction.DEFAULT.id))
+        set(value) = prefs.edit().putString(KEY_OVERRIDE_LEFT_LP, value.id).apply()
+
+    var rightLongPressOverride: OverrideAction
+        get() = OverrideAction.fromId(prefs.getString(KEY_OVERRIDE_RIGHT_LP, OverrideAction.DEFAULT.id))
+        set(value) = prefs.edit().putString(KEY_OVERRIDE_RIGHT_LP, value.id).apply()
 
     fun getSavedDevice(): SavedDevice? {
         val address = prefs.getString(KEY_DEV_ADDR, null) ?: return null
@@ -64,7 +73,9 @@ class PrefsStore(context: Context) {
         private const val KEY_THEME = "theme_mode"
         private const val KEY_AUTO_RECONNECT = "auto_reconnect"
         private const val KEY_EXPERIMENTAL_GESTURES = "experimental_gestures"
-        private const val KEY_SOUND_FEEDBACK = "sound_feedback"
+        private const val KEY_OVERRIDES_ENABLED = "overrides_enabled"
+        private const val KEY_OVERRIDE_LEFT_LP = "override_left_lp"
+        private const val KEY_OVERRIDE_RIGHT_LP = "override_right_lp"
         private const val KEY_DEV_ADDR = "dev_addr"
         private const val KEY_DEV_NAME = "dev_name"
         private const val KEY_DEV_VENDOR = "dev_vendor"

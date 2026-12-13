@@ -34,21 +34,32 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
+        val requiredPermissions = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_CONNECT,
             )
-        } else {
-            arrayOf(
+            else -> arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.BLUETOOTH,
                 Manifest.permission.BLUETOOTH_ADMIN,
             )
         }
 
-        fun hasAllPerms(): Boolean = requiredPermissions.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        fun hasAllPerms(): Boolean {
+            val blePerms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+            } else {
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN)
+            }
+            return blePerms.all {
+                ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+            }
         }
 
         setContent {
@@ -61,14 +72,16 @@ class MainActivity : ComponentActivity() {
             val status by vm.status.collectAsState()
             val session by vm.session.collectAsState()
             val autoReconnect by vm.autoReconnect.collectAsState()
-            val experimentalGestures by vm.experimentalGestures.collectAsState()
+            val overridesEnabled by vm.overridesEnabled.collectAsState()
+            val leftLongPressOverride by vm.leftLongPressOverride.collectAsState()
+            val rightLongPressOverride by vm.rightLongPressOverride.collectAsState()
             val statusMessage by vm.statusMessage.collectAsState()
 
             var permsGranted by remember { mutableStateOf(hasAllPerms()) }
             val permLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions()
-            ) { result ->
-                permsGranted = result.values.all { it }
+            ) {
+                permsGranted = hasAllPerms()
                 if (permsGranted) {
                     vm.startScan()
                 }
@@ -162,9 +175,12 @@ class MainActivity : ComponentActivity() {
                         } else {
                             TouchControlsScreen(
                                 keyMappings = s.keyMappings,
-                                experimentalEnabled = experimentalGestures,
-                                deviceReportedExtended = s.deviceReportedExtendedKeys,
-                                onToggleExperimental = { vm.setExperimentalGestures(it) },
+                                overridesEnabled = overridesEnabled,
+                                leftLongPressOverride = leftLongPressOverride,
+                                rightLongPressOverride = rightLongPressOverride,
+                                onToggleOverrides = { vm.setOverridesEnabled(it) },
+                                onSetLeftLongPress = { vm.setLeftLongPressOverride(it) },
+                                onSetRightLongPress = { vm.setRightLongPressOverride(it) },
                                 onUpdateKey = { k, f -> vm.updateKeyMapping(k, f) },
                                 onBack = { vm.navigateBack() },
                             )
