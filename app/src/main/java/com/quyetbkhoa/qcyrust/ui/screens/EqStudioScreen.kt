@@ -58,12 +58,14 @@ fun EqStudioScreen(
     onBack: () -> Unit,
 ) {
     val colors = FlatTheme.colors
-    var draft by remember { mutableStateOf(eqParams) }
+    var draft by remember {
+        mutableStateOf(eqParams.copy(bands = eqParams.bands.sortedBy { it.freqHz }))
+    }
     var isDragging by remember { mutableStateOf(false) }
 
     LaunchedEffect(eqParams) {
         if (!isDragging) {
-            draft = eqParams
+            draft = eqParams.copy(bands = eqParams.bands.sortedBy { it.freqHz })
         }
     }
 
@@ -136,7 +138,8 @@ fun EqStudioScreen(
                             RoundedCornerShape(10.dp),
                         )
                         .clickable {
-                            draft = EqParams.forPreset(preset)
+                            val next = EqParams.forPreset(preset)
+                            draft = next.copy(bands = next.bands.sortedBy { it.freqHz })
                             onSelectPreset(idx)
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -149,21 +152,29 @@ fun EqStudioScreen(
                     )
                 }
             }
-            if (activePresetName == "Custom") {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.accent)
-                        .border(1.dp, colors.accent, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                ) {
-                    Text(
-                        text = "Custom",
-                        color = colors.onAccent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
+            val customActive = activePresetName == "Custom"
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (customActive) colors.accent else colors.surface)
+                    .border(
+                        1.dp,
+                        if (customActive) colors.accent else colors.border,
+                        RoundedCornerShape(10.dp),
                     )
-                }
+                    .clickable {
+                        val custom10 = EqParams.flat(EqParams.CUSTOM_EQ_TYPE)
+                        draft = custom10
+                        onApplyCustomEq(custom10)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = "Custom 10-Band",
+                    color = if (customActive) colors.onAccent else colors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = if (customActive) FontWeight.Bold else FontWeight.Medium,
+                )
             }
         }
 
