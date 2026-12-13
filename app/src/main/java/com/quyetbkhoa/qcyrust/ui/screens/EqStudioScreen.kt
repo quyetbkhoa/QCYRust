@@ -58,9 +58,12 @@ fun EqStudioScreen(
 ) {
     val colors = FlatTheme.colors
     var draft by remember { mutableStateOf(eqParams) }
+    var isDragging by remember { mutableStateOf(false) }
 
     LaunchedEffect(eqParams) {
-        draft = eqParams
+        if (!isDragging) {
+            draft = eqParams
+        }
     }
 
     val scroll = rememberScrollState()
@@ -131,7 +134,10 @@ fun EqStudioScreen(
                             if (active) colors.accent else colors.border,
                             RoundedCornerShape(10.dp),
                         )
-                        .clickable { onSelectPreset(idx) }
+                        .clickable {
+                            draft = draft.copy(presetIndex = idx)
+                            onSelectPreset(idx)
+                        }
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                 ) {
                     Text(
@@ -222,10 +228,14 @@ fun EqStudioScreen(
             Slider(
                 value = draft.masterGainDb.coerceIn(-8f, 8f),
                 onValueChange = { v ->
+                    isDragging = true
                     val snapped = (v * 2f).roundToInt() / 2f
                     draft = draft.copy(masterGainDb = snapped)
                 },
-                onValueChangeFinished = { onApplyCustomEq(draft) },
+                onValueChangeFinished = {
+                    isDragging = false
+                    onApplyCustomEq(draft)
+                },
                 valueRange = -8f..8f,
                 colors = SliderDefaults.colors(
                     thumbColor = colors.accent,
@@ -256,12 +266,16 @@ fun EqStudioScreen(
                     Slider(
                         value = band.gainDb.coerceIn(-8f, 8f),
                         onValueChange = { v ->
+                            isDragging = true
                             val snapped = (v * 2f).roundToInt() / 2f
                             val updated = draft.bands.toMutableList()
                             updated[idx] = band.copy(gainDb = snapped)
                             draft = draft.copy(bands = updated)
                         },
-                        onValueChangeFinished = { onApplyCustomEq(draft) },
+                        onValueChangeFinished = {
+                            isDragging = false
+                            onApplyCustomEq(draft)
+                        },
                         valueRange = -8f..8f,
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(

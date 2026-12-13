@@ -15,6 +15,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import com.quyetbkhoa.qcyrust.core.AncMode
 import com.quyetbkhoa.qcyrust.core.ConnectionStatus
 import com.quyetbkhoa.qcyrust.core.DeviceSession
@@ -30,8 +31,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -63,6 +67,11 @@ class QcyBleManager(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _ancNotifyEvent = MutableSharedFlow<AncMode>(extraBufferCapacity = 4)
+    val ancNotifyEvent: SharedFlow<AncMode> = _ancNotifyEvent.asSharedFlow()
+
+    private var initialAncSynced = false
+
     private var gatt: BluetoothGatt? = null
     private var commandChar: BluetoothGattCharacteristic? = null
     private var notifyChar: BluetoothGattCharacteristic? = null
@@ -76,6 +85,14 @@ class QcyBleManager(
     private var pendingWrite: CompletableDeferred<Boolean>? = null
     private var pendingDescriptor: CompletableDeferred<Boolean>? = null
     private var pendingMtu: CompletableDeferred<Int>? = null
+    private var pendingEqNotify: CompletableDeferred<EqParams?>? = null
+    private var negotiatedMtu: Int = 23
+
+    private fun ByteArray.toHex(limit: Int = 32): String {
+        val slice = if (size > limit) copyOf(limit) else this
+        val hex = slice.joinToString(" ") { "%02X".format(it) }
+        return if (size > limit) "$hex … ($size B)" else "$hex ($size B)"
+    }
 
     private var scanJob: Job? = null
     private var reconnectJob: Job? = null
@@ -181,6 +198,7 @@ class QcyBleManager(
         userInitiatedDisconnect = false
         currentTarget = device
         _status.value = ConnectionStatus.CONNECTING
+        initialAncSynced = false
 
         _session.value = DeviceSession(
             address = device.address,
@@ -301,6 +319,8 @@ class QcyBleManager(
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            Log.d(TAG, "onMtuChanged: mtu=$mtu status=$status")
+            negotiatedMtu = mtu
             pendingMtu?.complete(mtu)
         }
 
@@ -428,11 +448,17 @@ class QcyBleManager(
             }
         }
 
-        // Poll initial command states via 0xFE request-data
-        val pollOpcodes = listOf(0x17, 0x22, 0x09, 0x23, 0x24, 0x10, 0x06, 0x2d, 0x14, 0x16, 0x08)
+        // Poll initial command states via 0xFE request-data (matches OpenQCY syncSettingsFromDevice)
+        val pollOpcodes = listOf(0x2f, 0x09, 0x10, 0x06, 0x23, 0x24, 0x2d, 0x08, 0x16, 0x17, 0x0c, 0x14, 0x2b)
         for (op in pollOpcodes) {
             sendCommandBytes(QcyCoreBridge.buildRequestData(op))
             delay(70)
+        }
+
+        // Fetch full 10-band EQ (eqChar read first, then notify fallback)
+        fetchEqParams(g)?.let { eq ->
+            Log.d(TAG, "Initial EQ synced: preset=${eq.presetIndex}, bands=${eq.bands.size}")
+            _session.update { it?.copy(eqParams = eq) }
         }
     }
 
@@ -483,12 +509,18 @@ class QcyBleManager(
             when (cmd.opcode) {
                 0x17 -> if (p.size >= 3) {
                     QcyCoreBridge.decodeAncAckModel(p[0], p[1], p[2])?.let { (mode, lvl) ->
+                        val prevMode = _session.value?.ancMode
                         _session.update {
                             it?.copy(
                                 ancMode = mode,
                                 ancLevel = lvl,
                                 lastAncSubMode = if (mode.isAncGroup) mode else it.lastAncSubMode,
                             )
+                        }
+                        if (!initialAncSynced) {
+                            initialAncSynced = true
+                        } else if (prevMode != mode) {
+                            _ancNotifyEvent.tryEmit(mode)
                         }
                     }
                 }
@@ -507,8 +539,18 @@ class QcyBleManager(
                 }
                 0x20, 0x22 -> if (p.isNotEmpty()) {
                     val raw = ByteArray(p.size) { p[it].toByte() }
-                    QcyCoreBridge.parseEqModel(raw)?.let { eq ->
-                        _session.update { it?.copy(eqParams = eq) }
+                    Log.d(TAG, "Notify EQ op=0x${cmd.opcode.toString(16)} payload=${raw.toHex(40)}")
+                    val parsed = QcyCoreBridge.parseEqModel(raw)
+                    if (parsed != null && parsed.bands.isNotEmpty()) {
+                        Log.d(TAG, "Parsed EQ notify: preset=${parsed.presetIndex} bands=${parsed.bands.size}")
+                        _session.update { it?.copy(eqParams = parsed) }
+                        pendingEqNotify?.complete(parsed)
+                    } else {
+                        val presetIdx = p[0]
+                        Log.d(TAG, "Short EQ notify: preset=$presetIdx")
+                        _session.update { s ->
+                            s?.copy(eqParams = s.eqParams.copy(presetIndex = presetIdx))
+                        }
                     }
                 }
                 0x2f -> if (p.size >= 3) {
@@ -578,16 +620,24 @@ class QcyBleManager(
         g: BluetoothGatt,
         ch: BluetoothGattCharacteristic,
         bytes: ByteArray,
+        forceNoResponse: Boolean = false,
     ): Boolean = gattOpMutex.withLock {
         val def = CompletableDeferred<Boolean>()
         pendingWrite = def
-        val writeType = if ((ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
+        val writeType = if (forceNoResponse ||
+            (ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+        ) {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         }
+        Log.d(TAG, "writeChar uuid=${ch.uuid.toString().substring(4, 8)} type=$writeType mtu=$negotiatedMtu data=${bytes.toHex(24)}")
         val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            g.writeCharacteristic(ch, bytes, writeType) == BluetoothGatt.GATT_SUCCESS
+            val code = g.writeCharacteristic(ch, bytes, writeType)
+            if (code != BluetoothGatt.GATT_SUCCESS) {
+                Log.w(TAG, "writeCharacteristic failed immediately code=$code")
+            }
+            code == BluetoothGatt.GATT_SUCCESS
         } else {
             @Suppress("DEPRECATION")
             ch.writeType = writeType
@@ -611,7 +661,40 @@ class QcyBleManager(
         if (opcodeHint != null && QcyCoreBridge.isRebootOpcode(opcodeHint)) {
             pendingRebootReconnect = true
         }
-        return writeCharSuspend(g, ch, bytes)
+        return writeCharSuspend(g, ch, bytes, forceNoResponse = true)
+    }
+
+    private suspend fun fetchEqParams(g: BluetoothGatt, expectedBands: Int = 10): EqParams? {
+        for (attempt in 0 until 6) {
+            if (attempt > 0) {
+                delay(120L + attempt * 100L)
+            }
+            // 1. Try direct characteristic read (0000000B)
+            eqChar?.let { ch ->
+                val data = readCharSuspend(g, ch)
+                if (data != null && data.isNotEmpty()) {
+                    Log.d(TAG, "readEqChar attempt=$attempt data=${data.toHex(40)}")
+                    val parsed = QcyCoreBridge.parseEqModel(data)
+                    if (parsed != null && parsed.bands.size >= expectedBands) {
+                        return parsed
+                    }
+                }
+            }
+            // 2. Fallback: request via 0xFE -> 0x22 / 0x20 notify
+            for (opcode in listOf(0x22, 0x20)) {
+                val def = CompletableDeferred<EqParams?>()
+                pendingEqNotify = def
+                sendCommandBytes(QcyCoreBridge.buildRequestData(opcode))
+                val res = withTimeoutOrNull(700L) { def.await() }
+                if (pendingEqNotify === def) {
+                    pendingEqNotify = null
+                }
+                if (res != null && res.bands.size >= expectedBands) {
+                    return res
+                }
+            }
+        }
+        return null
     }
 
     // ---- High-level Device Commands (powered by Rust qcy-core) ----
@@ -686,22 +769,39 @@ class QcyBleManager(
     fun selectEqPreset(presetIndex: Int) {
         _session.update { s -> s?.copy(eqParams = s.eqParams.copy(presetIndex = presetIndex)) }
         scope.launch {
-            sendCommandBytes(QcyCoreBridge.buildEqPresetSelect(presetIndex))
-            val g = gatt
+            val g = gatt ?: return@launch
             val ch = eqChar
-            if (g != null && ch != null) {
-                writeCharSuspend(g, ch, QcyCoreBridge.buildEqDirectPreset(presetIndex))
+            var wroteDirect = false
+            if (ch != null) {
+                wroteDirect = writeCharSuspend(g, ch, QcyCoreBridge.buildEqDirectPreset(presetIndex), forceNoResponse = true)
+                Log.d(TAG, "selectEqPreset($presetIndex) direct 0000000B ok=$wroteDirect")
             }
-            delay(100)
-            sendCommandBytes(QcyCoreBridge.buildRequestData(0x22))
+            if (!wroteDirect) {
+                val ok = sendCommandBytes(QcyCoreBridge.buildEqPresetSelect(presetIndex))
+                Log.d(TAG, "selectEqPreset($presetIndex) fallback cmd 0x22 ok=$ok")
+            }
+            delay(250)
+            val fetched = fetchEqParams(g)
+            if (fetched != null) {
+                Log.d(TAG, "selectEqPreset($presetIndex) fetched preset=${fetched.presetIndex} bands=${fetched.bands.size}")
+                _session.update { it?.copy(eqParams = fetched) }
+            }
         }
     }
 
     fun applyCustomEq(params: EqParams) {
         _session.update { it?.copy(eqParams = params) }
         scope.launch {
-            sendCommandBytes(QcyCoreBridge.buildEqV2Packet(params))
+            val pkt = QcyCoreBridge.buildEqV2Packet(params)
+            val ok = sendCommandBytes(pkt)
+            Log.d(TAG, "applyCustomEq preset=${params.presetIndex} bands=${params.bands.size} ok=$ok")
+            delay(250)
+            sendCommandBytes(QcyCoreBridge.buildRequestData(0x22))
         }
+    }
+
+    companion object {
+        private const val TAG = "QCY_BLE"
     }
 
     fun updateKeyMapping(keyId: Int, funcId: Int) {

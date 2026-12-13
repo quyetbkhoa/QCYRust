@@ -19,6 +19,10 @@ class PrefsStore(context: Context) {
         get() = prefs.getBoolean(KEY_EXPERIMENTAL_GESTURES, false)
         set(value) = prefs.edit().putBoolean(KEY_EXPERIMENTAL_GESTURES, value).apply()
 
+    var soundFeedbackEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SOUND_FEEDBACK, true)
+        set(value) = prefs.edit().putBoolean(KEY_SOUND_FEEDBACK, value).apply()
+
     fun getSavedDevice(): SavedDevice? {
         val address = prefs.getString(KEY_DEV_ADDR, null) ?: return null
         return SavedDevice(
@@ -60,6 +64,7 @@ class PrefsStore(context: Context) {
         private const val KEY_THEME = "theme_mode"
         private const val KEY_AUTO_RECONNECT = "auto_reconnect"
         private const val KEY_EXPERIMENTAL_GESTURES = "experimental_gestures"
+        private const val KEY_SOUND_FEEDBACK = "sound_feedback"
         private const val KEY_DEV_ADDR = "dev_addr"
         private const val KEY_DEV_NAME = "dev_name"
         private const val KEY_DEV_VENDOR = "dev_vendor"
