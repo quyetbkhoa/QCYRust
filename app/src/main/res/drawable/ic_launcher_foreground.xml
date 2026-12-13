@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist flat earbuds silhouette -->
+    <path
+        android:fillColor="#00C4B4"
+        android:pathData="M34,36 C27,36 22,41 22,48 C22,55 27,60 34,60 L37,60 L37,74 C37,77 39.5,79 42.5,79 C45.5,79 48,77 48,74 L48,48 C48,41 42,36 34,36 Z" />
+    <path
+        android:fillColor="#F0F4F8"
+        android:pathData="M74,36 C81,36 86,41 86,48 C86,55 81,60 74,60 L71,60 L71,74 C71,77 68.5,79 65.5,79 C62.5,79 60,77 60,74 L60,48 C60,41 66,36 74,36 Z" />
+</vector>
